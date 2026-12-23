@@ -13,7 +13,7 @@ Feito em Python puro (nenhum pacote `pip`), com Win32 via `ctypes`, e um pequeno
 | `screenshot` | Captura a tela, um monitor, uma janela ou um recorte |
 | `windows` | Lista janelas abertas |
 | `window_control` | Foca, minimiza, maximiza, restaura, move ou fecha uma janela |
-| `inspect_ui` | Lista botões e campos com a posição exata |
+| `inspect_ui` | Lê a tela em texto: botões, campos e textos com a posição. Primeira opção, antes do print |
 | `act` | Executa vários passos em uma única chamada; o print final é opcional (`shot: true`) |
 | `open_target` | Abre programa, arquivo, pasta, URL ou `ms-settings:` |
 | `clipboard` | Lê e escreve na área de transferência |

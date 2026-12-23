@@ -1212,6 +1212,23 @@ def _system_info():
     }
 
 
+def _ui_text(data):
+    """Uma linha por elemento: gasta uma fração do JSON completo."""
+    items = data.get("items") or []
+    if not items:
+        return "nenhum elemento legível nesta janela: use screenshot"
+    lines = []
+    for it in items:
+        name = " ".join(str(it.get("name") or "").split())[:80]
+        value = " ".join(str(it.get("value") or "").split())[:80]
+        center = it.get("center") or ["?", "?"]
+        lines.append(f'{it.get("type", "?")} "{name}"' + (f" ={value}" if value and value != name else "")
+                     + f" @{center[0]},{center[1]}")
+    if data.get("truncated") or len(items) >= data.get("max_items", 10**9):
+        lines.append("(lista cortada: use filter ou aumente max_items)")
+    return "\n".join(lines)
+
+
 # ---------- Schema MCP ----------
 INSTRUCTIONS = (
     "Mouse, teclado e foco são um só no computador. Se o usuário pedir algo que usa esses recursos "
@@ -1220,7 +1237,9 @@ INSTRUCTIONS = (
     "Um pedido direto do usuário na interface tem prioridade absoluta: execute na hora e deixe trabalho "
     "longo em segundo plano. Ação de um passo, faça direto; com vários passos, se o cliente tiver "
     "subagentes, delegue a um agente curto, rápido e barato. "
-    "Imagens gastam contexto: peça print só para conferir, de preferência com hwnd ou crop e scale 0.35 a 0.5."
+    "Para ver a tela, use texto primeiro: windows lista as janelas e inspect_ui (com filter) lê botões, campos "
+    "e textos com a posição. Só peça screenshot quando o texto não bastar (imagem, desenho, jogo, programa "
+    "sem elementos legíveis), de preferência com hwnd ou crop e scale 0.35 a 0.5."
 )
 
 STEP_DOC = (
@@ -1282,7 +1301,7 @@ TOOLS = [
     },
     {
         "name": "inspect_ui",
-        "description": "Lista controles da janela via Windows UI Automation (name, type, auto_id, value, rect, center) para cliques exatos.",
+        "description": "Ler a tela em texto (preferir a screenshot): botoes, campos e textos da janela, uma linha cada, com @x,y para clicar. Use filter para gastar menos.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1303,6 +1322,7 @@ TOOLS = [
             "properties": {
                 "steps": {"type": "array", "items": {"type": "object"}},
                 "shot": {"type": "boolean", "description": "Padrao false. Use true apenas quando precisar conferir a tela"},
+                "ui": {"description": "Devolve em texto os elementos da janela ativa apos os passos: true ou um filtro por nome"},
                 "scale": {"type": "number"},
                 "quality": {"type": "integer"},
                 "monitor": {"type": "integer"},
@@ -1417,7 +1437,9 @@ def _dispatch(name, a):
                 max_items=a.get("max_items", 80),
                 interactive_only=a.get("interactive_only", True),
             )
-            return [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
+            if a.get("format") == "json":
+                return [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
+            return [{"type": "text", "text": _ui_text(data)}]
         if name == "act":
             t0 = time.perf_counter()
             steps = a["steps"]
@@ -1437,6 +1459,11 @@ def _dispatch(name, a):
                     crop=a.get("crop"),
                 )
                 return [img, {"type": "text", "text": f"{summary} | {meta}"}]
+            ui = a.get("ui")
+            if ui:
+                time.sleep(0.2)  # a janela precisa atualizar antes da leitura
+                data = _inspect_ui(hwnd=a.get("hwnd"), flt=ui if isinstance(ui, str) else "", max_depth=20)
+                return [{"type": "text", "text": f"ok ({summary})\n{_ui_text(data)}"}]
             return [{"type": "text", "text": f"ok ({summary})"}]
         if name == "open_target":
             msg = _open_target(
