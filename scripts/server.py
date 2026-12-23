@@ -1108,8 +1108,41 @@ def _inspect_ui_fallback(hwnd, flt="", max_items=80):
     return {"engine": "win32-fallback", "hwnd": int(hwnd), "count": len(items), "items": items}
 
 
+def _page_windows(hwnd):
+    """Áreas de página de apps Chromium/Electron: o conteúdo só aparece lendo a partir delas."""
+    found = []
+
+    def visit(child, _):
+        if u.IsWindowVisible(child) and _window_class(child) == "Chrome_RenderWidgetHostHWND":
+            found.append(child)
+        return True
+
+    proc = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)(visit)
+    ctypes.windll.user32.EnumChildWindows(w.HWND(hwnd), proc, 0)
+    return found
+
+
 def _inspect_ui(hwnd=None, title="", flt="", max_depth=6, max_items=80, interactive_only=True):
     h = _find_window(hwnd, title)
+    pages = _page_windows(h)
+    if not pages:
+        return _inspect_one(h, flt, max_depth, max_items, interactive_only)
+    # Página primeiro; a moldura (barra de endereço, botões da janela) completa o que sobrar.
+    items, seen, truncated, last = [], set(), False, {}
+    for target in pages + [h]:
+        last = _inspect_one(target, flt, max(12, int(max_depth)), max_items, interactive_only)
+        truncated = truncated or bool(last.get("truncated"))
+        for it in last.get("items") or []:
+            key = (it.get("type"), it.get("name"), tuple(it.get("center") or ()))
+            if key not in seen:
+                seen.add(key)
+                items.append(it)
+    limit = max(1, min(300, int(max_items)))
+    return {"hwnd": h, "count": min(len(items), limit), "truncated": truncated or len(items) > limit,
+            "items": items[:limit], "engine": last.get("engine", "uia")}
+
+
+def _inspect_one(h, flt, max_depth, max_items, interactive_only):
     if os.path.isfile(UIA_HELPER):
         cmd = [
             UIA_HELPER,
