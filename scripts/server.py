@@ -339,7 +339,7 @@ gdip.GdipSaveImageToStream.restype = ctypes.c_int
 gdip.GdipDisposeImage.argtypes = [ctypes.c_void_p]
 gdip.GdipDisposeImage.restype = ctypes.c_int
 
-_lock = threading.Lock()
+_lock = threading.RLock()  # RLock: macro run chama _dispatch de dentro do próprio lock
 _gdip_token = ctypes.c_void_p()
 _gdip_ready = False
 
@@ -1398,7 +1398,44 @@ TOOLS = [
         "description": "Retorna resolucao virtual, monitores, posicao do cursor, janela ativa e status do uia_helper.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "macro",
+        "description": "Memoria de comandos: salva uma sequencia de passos do act com um nome (save), executa pelo nome (run), lista (list) ou apaga (delete). Use depois que um pedido ja funcionou, para repetir sem redescobrir a tela. Nao salve senhas em passos type.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["save", "run", "list", "delete"]},
+                "name": {"type": "string"},
+                "steps": {"type": "array", "items": {"type": "object"}},
+                "description": {"type": "string"},
+                "shot": {"type": "boolean"},
+                "ui": {"description": "Igual ao act: devolve texto da janela apos executar"},
+            },
+            "required": ["action"],
+        },
+    },
 ]
+
+
+# Memoria de comandos fica fora do repositorio (pode conter caminhos pessoais).
+MACROS_PATH = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "windows-desktop-mcp", "macros.json")
+
+
+def _macros_load():
+    try:
+        with open(MACROS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _macros_save(data):
+    os.makedirs(os.path.dirname(MACROS_PATH), exist_ok=True)
+    tmp = MACROS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, MACROS_PATH)
 
 
 # Mouse, teclado e foco são um só: a trava vale entre processos (vários clientes ao mesmo tempo).
@@ -1407,7 +1444,8 @@ _INPUT_WAIT_MS = 5000
 
 def _call_tool(name, a):
     uses_input = name in ("act", "window_control", "open_target") or (
-        name == "clipboard" and (a.get("action") or "").lower() == "set")
+        name == "clipboard" and (a.get("action") or "").lower() == "set") or (
+        name == "macro" and (a.get("action") or "").lower() == "run")
     if not uses_input:
         return _dispatch(name, a)
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1518,6 +1556,33 @@ def _dispatch(name, a):
             return [{"type": "text", "text": _clipboard_get()}]
         if name == "system_info":
             return [{"type": "text", "text": json.dumps(_system_info(), ensure_ascii=False)}]
+        if name == "macro":
+            act_name = (a.get("action") or "").lower()
+            key = (a.get("name") or "").strip()
+            data = _macros_load()
+            if act_name == "list":
+                lines = [f"{k}: {v.get('description', '')} ({len(v.get('steps', []))} passos)" for k, v in sorted(data.items())]
+                return [{"type": "text", "text": "\n".join(lines) or "nenhum comando salvo"}]
+            if not key:
+                raise RuntimeError("informe o nome do comando")
+            if act_name == "save":
+                steps = a.get("steps")
+                if not isinstance(steps, list) or not steps:
+                    raise RuntimeError("save precisa de steps (lista não vazia)")
+                data[key] = {"description": a.get("description", ""), "steps": steps}
+                _macros_save(data)
+                return [{"type": "text", "text": f"comando '{key}' salvo ({len(steps)} passos)"}]
+            if act_name == "delete":
+                if data.pop(key, None) is None:
+                    return [{"type": "text", "text": f"'{key}' não existe"}]
+                _macros_save(data)
+                return [{"type": "text", "text": f"comando '{key}' apagado"}]
+            if act_name == "run":
+                if key not in data:
+                    raise RuntimeError(f"comando '{key}' não existe; use list para ver os salvos")
+                return _dispatch("act", {"steps": data[key]["steps"], "shot": a.get("shot", False),
+                                         "ui": a.get("ui"), "hwnd": a.get("hwnd")})
+            raise RuntimeError("action precisa ser save, run, list ou delete")
         raise RuntimeError(f"ferramenta desconhecida: {name}")
 
 
