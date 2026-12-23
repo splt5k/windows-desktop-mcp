@@ -1219,7 +1219,8 @@ INSTRUCTIONS = (
     "Tarefas que não usam mouse, teclado nem foco podem rodar ao mesmo tempo. "
     "Um pedido direto do usuário na interface tem prioridade absoluta: execute na hora e deixe trabalho "
     "longo em segundo plano. Ação de um passo, faça direto; com vários passos, se o cliente tiver "
-    "subagentes, delegue a um agente curto, rápido e barato."
+    "subagentes, delegue a um agente curto, rápido e barato. "
+    "Imagens gastam contexto: peça print só para conferir, de preferência com hwnd ou crop e scale 0.35 a 0.5."
 )
 
 STEP_DOC = (
@@ -1296,12 +1297,12 @@ TOOLS = [
     },
     {
         "name": "act",
-        "description": "Executa varios passos numa unica chamada (baixa latencia) e devolve um screenshot ao final. " + STEP_DOC,
+        "description": "Executa varios passos numa unica chamada (baixa latencia) Com shot=true devolve um screenshot ao final. " + STEP_DOC,
         "inputSchema": {
             "type": "object",
             "properties": {
                 "steps": {"type": "array", "items": {"type": "object"}},
-                "shot": {"type": "boolean", "description": "Padrao true; false pula captura final"},
+                "shot": {"type": "boolean", "description": "Padrao false. Use true apenas quando precisar conferir a tela"},
                 "scale": {"type": "number"},
                 "quality": {"type": "integer"},
                 "monitor": {"type": "integer"},
@@ -1398,7 +1399,7 @@ def _call_tool(name, a):
                     raise RuntimeError(f"passo {i} ({next(iter(s), '?')}): {e}")
             dt_ms = (time.perf_counter() - t0) * 1000.0
             summary = f"{len(steps)} passo(s) em {dt_ms:.0f}ms"
-            if a.get("shot", True):
+            if a.get("shot", False):
                 img, meta = _shot_blocks(
                     scale=a.get("scale", 0.5),
                     quality=a.get("quality", 68),

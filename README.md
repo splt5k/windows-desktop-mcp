@@ -14,7 +14,7 @@ Feito em Python puro (nenhum pacote `pip`), com Win32 via `ctypes`, e um pequeno
 | `windows` | Lista janelas abertas |
 | `window_control` | Foca, minimiza, maximiza, restaura, move ou fecha uma janela |
 | `inspect_ui` | Lista botões e campos com a posição exata |
-| `act` | Executa vários passos em uma única chamada e devolve um print |
+| `act` | Executa vários passos em uma única chamada; o print final é opcional (`shot: true`) |
 | `open_target` | Abre programa, arquivo, pasta, URL ou `ms-settings:` |
 | `clipboard` | Lê e escreve na área de transferência |
 | `system_info` | Resolução, monitores, cursor e janela ativa |
