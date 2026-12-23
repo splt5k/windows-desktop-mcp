@@ -21,7 +21,8 @@ APPS = {
     "bloco de notas": (r"bloco de notas|notepad", lambda w: w["exe"].lower() == "notepad.exe"),
 }
 # Fechar o terminal encerra o que estiver rodando nele: fica fora do caminho rápido.
-NO_CLOSE = {"terminal"}
+NO_CLOSE = {"terminal", "windowsterminal", "cmd", "powershell", "pwsh"}
+FILLER = "o|a|os|as|de|do|da|na|no|para|pra|janela|que|esta|ta|minha|meu|ai|por favor"
 
 
 def give_up(reason):
@@ -37,19 +38,31 @@ def main(argv):
 
     verbs = [v for v, p in VERBS.items() if has(p)]
     apps = [a for a, (p, _) in APPS.items() if has(p)]
-    if has("nao|nem|menos|exceto|todas|todos") or len(verbs) != 1 or len(apps) != 1:
+    if has("nao|nem|menos|exceto|todas|todos") or len(verbs) != 1 or len(apps) > 1:
         give_up("comando fora do padrão simples")
-    verb, app = verbs[0], apps[0]
+    verb = verbs[0]
+    stem = lambda w: os.path.splitext(w["exe"].lower())[0]
+    if apps:
+        app, pattern, match = apps[0], APPS[apps[0]][0], APPS[apps[0]][1]
+    else:
+        # Programa fora da lista: o que sobrar da frase tem que ser o nome do executável.
+        words = t
+        for p in (VERBS[verb], "esquerda|direita", FILLER):
+            words = re.sub(rf"\b({p})\b", " ", words)
+        app = " ".join(re.findall(r"\w+", words))
+        if not app or app == "explorer":
+            give_up("comando fora do padrão simples")
+        pattern, match = re.escape(app), lambda w: stem(w) == app
     # Sobrou palavra ("a aba", "e desenha uma casa") = o pedido é outro: não agir.
     rest = t
-    for p in (VERBS[verb], APPS[app][0], "esquerda|direita", "o|a|os|as|de|do|da|na|no|para|pra|janela|que|esta|ta|minha|meu|minha|ai|por favor"):
+    for p in (VERBS[verb], pattern, "esquerda|direita", FILLER):
         rest = re.sub(rf"\b({p})\b", " ", rest)
     if re.search(r"\w", rest):
         give_up("comando tem mais do que o padrão simples")
     if verb == "close" and app in NO_CLOSE:
         give_up(f"fechar {app} precisa de confirmação")
 
-    wins = [w for w in s._list_windows() if APPS[app][1](w)]
+    wins = [w for w in s._list_windows() if match(w)]
     left, right = has("esquerda"), has("direita")
     if left or right:
         v = s._virtual_rect()  # (x, y, largura, altura) de todos os monitores
@@ -62,7 +75,7 @@ def main(argv):
 
     w = wins[0]
     if not dry:
-        s._window_control(verb, hwnd=w["hwnd"])
+        s._call_tool("window_control", {"action": verb, "hwnd": w["hwnd"]})  # passa pela trava
     print("simulado" if dry else "enviado", verb, w["title"])
 
 

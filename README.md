@@ -61,7 +61,7 @@ Em modo manual, [SKILL.md](./SKILL.md) traz as regras de uso para a IA.
 
 ### Comando direto, sem IA (experimental)
 
-`scripts/fast.py` executa comandos simples em português (fechar, minimizar, maximizar ou focar Explorer, terminal, Chrome, Edge e Bloco de Notas):
+`scripts/fast.py` executa comandos simples em português (fechar, minimizar, maximizar ou focar Explorer, terminal, Chrome, Edge, Bloco de Notas e qualquer programa aberto, pelo nome do executável):
 
 ```powershell
 python -I .\windows-desktop-mcp\scripts\fast.py --dry-run "minimiza o explorer da esquerda"
