@@ -80,3 +80,7 @@ Se houver dúvida, ele não faz nada e sai com código 2.
 
 - **Ferramentas não aparecem:** abra uma sessão nova no cliente.
 - **`uia_helper` falso no autoteste:** rode `install.ps1` de novo e veja o erro do compilador.
+
+## Licença
+
+[MIT](./LICENSE): use, modifique e distribua à vontade, mantendo o aviso de licença.
