@@ -72,7 +72,7 @@ Se houver dúvida, ele não faz nada e sai com código 2.
 ## Limitações
 
 - A velocidade percebida depende principalmente do tempo que o modelo leva para decidir.
-- Mouse, teclado e foco são um só: não rode duas tarefas que os usem ao mesmo tempo.
+- Mouse, teclado e foco são um só. Uma trava impede duas chamadas de ação ao mesmo tempo, mesmo vindas de clientes diferentes; a segunda espera até 5 s e depois retorna erro.
 - Alguns programas (por exemplo, apps Electron) não expõem os botões para `inspect_ui`; use o print.
 - Janelas abertas como administrador não recebem cliques de um servidor sem esse privilégio.
 

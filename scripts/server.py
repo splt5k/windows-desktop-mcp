@@ -1348,7 +1348,36 @@ TOOLS = [
 ]
 
 
+# Mouse, teclado e foco são um só: a trava vale entre processos (vários clientes ao mesmo tempo).
+_INPUT_WAIT_MS = 5000
+
+
 def _call_tool(name, a):
+    uses_input = name in ("act", "window_control", "open_target") or (
+        name == "clipboard" and (a.get("action") or "").lower() == "set")
+    if not uses_input:
+        return _dispatch(name, a)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = w.HANDLE
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, w.BOOL, w.LPCWSTR]
+    k32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    k32.ReleaseMutex.argtypes = k32.CloseHandle.argtypes = [w.HANDLE]
+    mutex = k32.CreateMutexW(None, False, "Local\\windows_desktop_input")
+    if not mutex:
+        raise RuntimeError("não foi possível criar a trava de mouse e teclado")
+    try:
+        # 0 = livre; 0x80 = o dono anterior morreu sem soltar (também é nosso)
+        if k32.WaitForSingleObject(mutex, _INPUT_WAIT_MS) not in (0, 0x80):
+            raise RuntimeError("outra tarefa está usando mouse e teclado; avise o usuário e tente depois")
+        try:
+            return _dispatch(name, a)
+        finally:
+            k32.ReleaseMutex(mutex)
+    finally:
+        k32.CloseHandle(mutex)
+
+
+def _dispatch(name, a):
     with _lock:
         if name == "screenshot":
             img, meta = _shot_blocks(
