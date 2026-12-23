@@ -10,6 +10,7 @@ import ctypes
 import ctypes.wintypes as w
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -1401,6 +1402,23 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "enqueue",
+        "description": "Coloca um pedido de outra ferramenta (ex.: act, macro) na fila e volta na hora com o número do job. A fila executa um pedido depois do outro, em segundo plano. Use job para ver o resultado.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Nome da ferramenta: act, macro, window_control, open_target, clipboard"},
+                "arguments": {"type": "object"},
+            },
+            "required": ["name", "arguments"],
+        },
+    },
+    {
+        "name": "job",
+        "description": "Mostra o estado e o resultado de um job da fila (na fila, rodando, concluido ou erro). Sem id, lista os jobs recentes.",
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}},
+    },
+    {
         "name": "macro",
         "description": "Memoria de comandos: salva uma sequencia de passos do act com um nome (save), executa pelo nome (run), lista (list) ou apaga (delete). Use depois que um pedido ja funcionou, para repetir sem redescobrir a tela. Nao salve senhas em passos type.",
         "inputSchema": {
@@ -1558,6 +1576,21 @@ def _dispatch(name, a):
             return [{"type": "text", "text": _clipboard_get()}]
         if name == "system_info":
             return [{"type": "text", "text": json.dumps(_system_info(), ensure_ascii=False)}]
+        if name == "enqueue":
+            tool = a.get("name", "")
+            if tool not in ("act", "macro", "window_control", "open_target", "clipboard"):
+                raise RuntimeError("enqueue aceita só act, macro, window_control, open_target ou clipboard")
+            jid = _enqueue(tool, a.get("arguments") or {})
+            return [{"type": "text", "text": f"job {jid} na fila ({tool}); use job com id {jid} para ver o resultado"}]
+        if name == "job":
+            with _job_lock:
+                if a.get("id") is not None:
+                    st = _job_state.get(int(a["id"]))
+                    if st is None:
+                        raise RuntimeError(f"job {a['id']} não existe")
+                    return [{"type": "text", "text": json.dumps(st, ensure_ascii=False)}]
+                recent = {k: {"name": v["name"], "status": v["status"]} for k, v in sorted(_job_state.items())[-20:]}
+            return [{"type": "text", "text": json.dumps(recent, ensure_ascii=False)}]
         if name == "macro":
             act_name = (a.get("action") or "").lower()
             key = (a.get("name") or "").strip()
@@ -1629,7 +1662,41 @@ def _selftest(save_shot=None):
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
+_jobs = queue.Queue()
+_job_state = {}
+_job_seq = [0]
+_job_lock = threading.Lock()
+
+
+def _job_worker():
+    # Executa os pedidos enfileirados um depois do outro, sem bloquear o recebimento de novos.
+    while True:
+        jid, name, args = _jobs.get()
+        with _job_lock:
+            _job_state[jid]["status"] = "rodando"
+        try:
+            blocks = _call_tool(name, args)
+            text = "\n".join(b.get("text", "[imagem]") for b in blocks if isinstance(b, dict))
+            with _job_lock:
+                _job_state[jid].update(status="concluido", result=text[:4000])
+        except Exception as e:
+            with _job_lock:
+                _job_state[jid].update(status="erro", result=str(e)[:4000])
+        finally:
+            _jobs.task_done()
+
+
+def _enqueue(name, args):
+    with _job_lock:
+        _job_seq[0] += 1
+        jid = _job_seq[0]
+        _job_state[jid] = {"name": name, "status": "na fila", "result": ""}
+    _jobs.put((jid, name, args))
+    return jid
+
+
 def main():
+    threading.Thread(target=_job_worker, daemon=True).start()
     if "--selftest" in sys.argv:
         save_path = None
         if "--save-shot" in sys.argv:
