@@ -1216,7 +1216,10 @@ def _system_info():
 INSTRUCTIONS = (
     "Mouse, teclado e foco são um só no computador. Se o usuário pedir algo que usa esses recursos "
     "enquanto outra tarefa ainda os usa, avise antes e execute uma de cada vez. "
-    "Tarefas que não usam mouse, teclado nem foco podem rodar ao mesmo tempo."
+    "Tarefas que não usam mouse, teclado nem foco podem rodar ao mesmo tempo. "
+    "Um pedido direto do usuário na interface tem prioridade absoluta: execute na hora e deixe trabalho "
+    "longo em segundo plano. Ação de um passo, faça direto; com vários passos, se o cliente tiver "
+    "subagentes, delegue a um agente curto, rápido e barato."
 )
 
 STEP_DOC = (
