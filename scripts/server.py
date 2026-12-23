@@ -1273,6 +1273,8 @@ INSTRUCTIONS = (
     "Caso contrário, se o cliente tiver subagentes, delegue cada pedido de interface a um agente leve "
     "(ex.: Haiku) que executa com act e responde só 'concluído' ou o erro, e você segue ouvindo o próximo pedido. "
     "Sem subagentes, execute direto. "
+    "Para fechar abas, não use ctrl+w em sequência por posição: leia as abas pelo nome com inspect_ui e feche "
+    "cada uma pelo botão de fechar, conferindo o nome antes; ctrl+w na última aba fecha a janela inteira. "
     "Para ver a tela, use texto primeiro: windows lista as janelas e inspect_ui (com filter) lê botões, campos "
     "e textos com a posição. Só peça screenshot quando o texto não bastar (imagem, desenho, jogo, programa "
     "sem elementos legíveis), de preferência com hwnd ou crop e scale 0.35 a 0.5."
