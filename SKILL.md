@@ -23,11 +23,12 @@ description: >-
 - **Arquivos/processos puros:** combine com shell quando for mais direto e rapido do que clicar na interface.
 
 ## 3. Operacao de baixa latencia (modo voz / tempo real)
-1. **Encadeie passos em uma unica chamada `act`:** ex. `open` -> `wait_window` -> `click` -> `type` -> `key` -> `wait_change` -> `shot: true`.
+1. **A tarefa inteira em uma chamada `act`:** cada ida e volta com o modelo é o que mais demora. Ex.: `focus` -> `click_text` -> `wait_text` -> `type` -> `key`, com `ui` no mesmo `act` para conferir; `shot: true` só quando texto não bastar.
 2. **Resolucao enxuta:** use `scale=0.5` (padrao). Suba para `0.8-1.0` apenas com `crop=[x0,y0,x1,y1]` para ler texto pequeno.
-3. **Cliques exatos:** em telas densas, chame `inspect_ui` para obter o `center: [x, y]` exato do botao/campo em vez de estimar no olho.
-4. **Espera inteligente:** prefira `wait_window` e `wait_change` a `wait` fixo.
+3. **Cliques:** prefira `click_text` (pelo nome, sem ler a tela antes; `nth` desempata). Ícone sem nome: `screenshot` e `click [x,y]`.
+4. **Espera inteligente:** prefira `wait_text`, `wait_window` e `wait_change` a `wait` fixo.
 5. **Ferramentas principais:** `screenshot`, `windows`, `window_control`, `inspect_ui`, `act`, `open_target`, `clipboard`, `system_info`.
+6. **Testes por conta própria** que movem mouse ou teclado: avise o usuário e espere ele liberar.
 
 ## 4. Atalhos `ms-settings:` uteis
 - Tela: `ms-settings:display` | Som: `ms-settings:sound` | Rede: `ms-settings:network`

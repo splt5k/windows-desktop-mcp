@@ -1176,11 +1176,11 @@ def _inspect_one(h, flt, max_depth, max_items, interactive_only):
 
 
 # ---------- Passos encadeados ----------
-def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="left", double=False):
-    """Clica no elemento pelo nome (botão, aba, link ou ícone com nome), sem precisar de coordenadas."""
+def _find_text(text, hwnd=None, title="", timeout_ms=3000):
+    """Espera o elemento com esse nome aparecer; devolve (janela, candidatos do melhor para o pior)."""
     want = str(text).strip().casefold()
     if not want:
-        raise RuntimeError("click_text vazio")
+        raise RuntimeError("texto vazio")
     h = _find_window(hwnd, title)
     deadline = time.monotonic() + max(0, min(30000, int(timeout_ms))) / 1000.0
     while True:
@@ -1205,6 +1205,12 @@ def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="le
         time.sleep(0.15)
     if not best:
         raise RuntimeError(f"nada com o nome '{text}' na janela; para ícone sem nome use screenshot e click [x,y]")
+    return h, best
+
+
+def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="left", double=False):
+    """Clica no elemento pelo nome (botão, aba, link ou ícone com nome), sem precisar de coordenadas."""
+    h, best = _find_text(text, hwnd, title, timeout_ms)
     if nth is None and len(best) > 1:
         options = "; ".join(f"{i}: {r[3][:40]} @{r[2]},{r[1]}" for i, r in enumerate(best[:8], 1))
         raise RuntimeError(f"'{text}' é ambíguo, informe nth ({options})")
@@ -1221,6 +1227,8 @@ def _run_step(s):
         _click_text(s["click_text"], hwnd=s.get("hwnd"), title=s.get("title", ""), nth=s.get("nth"),
                     timeout_ms=s.get("timeout_ms", 3000), button=s.get("button", "left"),
                     double=s.get("double", False))
+    elif "wait_text" in s:
+        _find_text(s["wait_text"], hwnd=s.get("hwnd"), title=s.get("title", ""), timeout_ms=s.get("timeout_ms", 8000))
     elif "click" in s:
         x, y = s["click"]
         _mouse_click(x, y, s.get("button", "left"), s.get("double", False), s.get("triple", False))
@@ -1309,6 +1317,9 @@ def _ui_text(data):
 
 # ---------- Schema MCP ----------
 INSTRUCTIONS = (
+    "Cada ida e volta com o modelo é o que mais demora: mande a tarefa inteira num act só (click_text, type, key, "
+    "wait_text) e peça ui no mesmo act para conferir, em vez de olhar a tela entre um passo e outro. "
+    "Teste que você decidiu fazer e que mexe no mouse ou teclado: avise antes e espere o usuário liberar. "
     "Mouse, teclado e foco são um só no computador. Se o usuário pedir algo que usa esses recursos "
     "enquanto outra tarefa ainda os usa, avise antes e execute uma de cada vez. "
     "Tarefas que não usam mouse, teclado nem foco podem rodar ao mesmo tempo. "
@@ -1327,6 +1338,7 @@ INSTRUCTIONS = (
 STEP_DOC = (
     'Lista ordenada de passos. Exemplos: '
     '{"click_text":"nome do botao, aba, link ou icone","nth":N,"title":"janela","timeout_ms":3000} (preferir a coordenadas) | '
+    '{"wait_text":"nome","title":"janela","timeout_ms":8000} (esperar aparecer antes do proximo passo) | '
     '{"click":[x,y],"button":"left|right|middle","double":bool,"triple":bool} | '
     '{"move":[x,y]} | {"drag":[x1,y1,x2,y2]} | {"scroll":N,"at":[x,y],"axis":"y|x"} | '
     '{"type":"texto","paste":bool} | {"key":"win+shift+s|ctrl+c|alt+tab|enter"} | '
