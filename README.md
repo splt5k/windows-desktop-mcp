@@ -55,7 +55,7 @@ Peça em linguagem natural: "tire um print", "feche o Explorer da esquerda", "ab
 }
 ```
 
-Passos aceitos: `click`, `move`, `drag`, `scroll`, `type`, `key`, `focus`, `window`, `open`, `clipboard_set`, `wait_window`, `wait_change` e `wait`. O título em `wait_window` depende do idioma do Windows. As coordenadas são pixels reais da tela.
+Passos aceitos: `click_text` (clica pelo nome do botão, aba, link ou ícone; `nth` desempata; ícone sem nome continua pelo `click` com coordenadas), `click`, `move`, `drag`, `scroll`, `type`, `key`, `focus`, `window`, `open`, `clipboard_set`, `wait_window`, `wait_change` e `wait`. O título em `wait_window` depende do idioma do Windows. As coordenadas são pixels reais da tela.
 
 Em modo manual, [SKILL.md](./SKILL.md) traz as regras de uso para a IA.
 

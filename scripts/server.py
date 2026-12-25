@@ -1176,8 +1176,52 @@ def _inspect_one(h, flt, max_depth, max_items, interactive_only):
 
 
 # ---------- Passos encadeados ----------
+def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="left", double=False):
+    """Clica no elemento pelo nome (botão, aba, link ou ícone com nome), sem precisar de coordenadas."""
+    want = str(text).strip().casefold()
+    if not want:
+        raise RuntimeError("click_text vazio")
+    h = _find_window(hwnd, title)
+    deadline = time.monotonic() + max(0, min(30000, int(timeout_ms))) / 1000.0
+    while True:
+        best = []
+        for interactive in (True, False):
+            data = _inspect_ui(hwnd=h, flt=str(text).strip(), max_depth=20, max_items=60, interactive_only=interactive)
+            wx, wy, ww, wh = _window_rect(h)
+            ranked = []
+            for it in data.get("items") or []:
+                name = str(it.get("name") or "").strip().casefold()
+                x, y = it.get("center") or (None, None)
+                if want not in name or x is None or not (wx <= x < wx + ww and wy <= y < wy + wh):
+                    continue
+                rank = 0 if name == want else 1 if name.startswith(want) else 2
+                ranked.append((rank, y, x, it.get("name")))
+            if ranked:
+                top = min(r[0] for r in ranked)
+                best = sorted(r for r in ranked if r[0] == top)
+                break
+        if best or time.monotonic() >= deadline:
+            break
+        time.sleep(0.15)
+    if not best:
+        raise RuntimeError(f"nada com o nome '{text}' na janela; para ícone sem nome use screenshot e click [x,y]")
+    if nth is None and len(best) > 1:
+        options = "; ".join(f"{i}: {r[3][:40]} @{r[2]},{r[1]}" for i, r in enumerate(best[:8], 1))
+        raise RuntimeError(f"'{text}' é ambíguo, informe nth ({options})")
+    index = int(nth or 1)
+    if not 1 <= index <= len(best):
+        raise RuntimeError(f"nth={index} fora do intervalo 1..{len(best)}")
+    _, y, x, _ = best[index - 1]
+    _focus_window(h)
+    _mouse_click(x, y, button, double, False)
+
+
 def _run_step(s):
-    if "click" in s:
+    if "click_text" in s:
+        _click_text(s["click_text"], hwnd=s.get("hwnd"), title=s.get("title", ""), nth=s.get("nth"),
+                    timeout_ms=s.get("timeout_ms", 3000), button=s.get("button", "left"),
+                    double=s.get("double", False))
+    elif "click" in s:
         x, y = s["click"]
         _mouse_click(x, y, s.get("button", "left"), s.get("double", False), s.get("triple", False))
     elif "move" in s:
@@ -1282,6 +1326,7 @@ INSTRUCTIONS = (
 
 STEP_DOC = (
     'Lista ordenada de passos. Exemplos: '
+    '{"click_text":"nome do botao, aba, link ou icone","nth":N,"title":"janela","timeout_ms":3000} (preferir a coordenadas) | '
     '{"click":[x,y],"button":"left|right|middle","double":bool,"triple":bool} | '
     '{"move":[x,y]} | {"drag":[x1,y1,x2,y2]} | {"scroll":N,"at":[x,y],"axis":"y|x"} | '
     '{"type":"texto","paste":bool} | {"key":"win+shift+s|ctrl+c|alt+tab|enter"} | '
