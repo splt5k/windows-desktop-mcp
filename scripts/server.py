@@ -236,6 +236,10 @@ u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
 u.GetWindowThreadProcessId.restype = w.DWORD
 u.GetForegroundWindow.argtypes = []
 u.GetForegroundWindow.restype = w.HWND
+u.WindowFromPoint.argtypes = [w.POINT]
+u.WindowFromPoint.restype = w.HWND
+u.GetAncestor.argtypes = [w.HWND, w.UINT]
+u.GetAncestor.restype = w.HWND
 u.SetForegroundWindow.argtypes = [w.HWND]
 u.SetForegroundWindow.restype = w.BOOL
 u.BringWindowToTop.argtypes = [w.HWND]
@@ -1129,9 +1133,11 @@ def _inspect_ui(hwnd=None, title="", flt="", max_depth=6, max_items=80, interact
     if not pages:
         return _inspect_one(h, flt, max_depth, max_items, interactive_only)
     # Página primeiro; a moldura (barra de endereço, botões da janela) completa o que sobrar.
-    items, seen, truncated, last = [], set(), False, {}
+    items, seen, truncated, engine = [], set(), False, "uia"
     for target in pages + [h]:
         last = _inspect_one(target, flt, max(12, int(max_depth)), max_items, interactive_only)
+        if last.get("engine") != "uia":
+            engine = last.get("engine") or "desconhecido"
         truncated = truncated or bool(last.get("truncated"))
         for it in last.get("items") or []:
             key = (it.get("type"), it.get("name"), tuple(it.get("center") or ()))
@@ -1140,7 +1146,7 @@ def _inspect_ui(hwnd=None, title="", flt="", max_depth=6, max_items=80, interact
                 items.append(it)
     limit = max(1, min(300, int(max_items)))
     return {"hwnd": h, "count": min(len(items), limit), "truncated": truncated or len(items) > limit,
-            "items": items[:limit], "engine": last.get("engine", "uia")}
+            "items": items[:limit], "engine": engine}
 
 
 def _inspect_one(h, flt, max_depth, max_items, interactive_only):
@@ -1176,36 +1182,97 @@ def _inspect_one(h, flt, max_depth, max_items, interactive_only):
 
 
 # ---------- Passos encadeados ----------
-def _find_text(text, hwnd=None, title="", timeout_ms=3000):
-    """Espera o elemento com esse nome aparecer; devolve (janela, candidatos do melhor para o pior)."""
-    want = str(text).strip().casefold()
+def _read_text(want, h):
+    """Uma passada: (candidatos visíveis do melhor para o pior, leitura confiável?)."""
+    reliable = True
+    for interactive in (True, False):
+        data = _inspect_ui(hwnd=h, flt=want, max_depth=20, max_items=60, interactive_only=interactive)
+        reliable = reliable and data.get("engine") == "uia"
+        wx, wy, ww, wh = _window_rect(h)
+        ranked = []
+        low = want.casefold()
+        for it in data.get("items") or []:
+            name = str(it.get("name") or "").strip().casefold()
+            x, y = it.get("center") or (None, None)
+            if low not in name or x is None or not (wx <= x < wx + ww and wy <= y < wy + wh):
+                continue
+            rank = 0 if name == low else 1 if name.startswith(low) else 2
+            ranked.append((rank, y, x, it.get("name")))
+        if ranked:
+            top = min(r[0] for r in ranked)
+            return sorted(r for r in ranked if r[0] == top), reliable
+    return [], reliable
+
+
+def _wanted(text, hwnd, title, timeout_ms):
+    want = str(text).strip()
     if not want:
         raise RuntimeError("texto vazio")
     h = _find_window(hwnd, title)
-    deadline = time.monotonic() + max(0, min(30000, int(timeout_ms))) / 1000.0
+    return want, h, time.monotonic() + max(0, min(30000, int(timeout_ms))) / 1000.0
+
+
+def _find_text(text, hwnd=None, title="", timeout_ms=3000):
+    """Espera o elemento com esse nome aparecer; devolve (janela, candidatos do melhor para o pior)."""
+    want, h, deadline = _wanted(text, hwnd, title, timeout_ms)
     while True:
-        best = []
-        for interactive in (True, False):
-            data = _inspect_ui(hwnd=h, flt=str(text).strip(), max_depth=20, max_items=60, interactive_only=interactive)
-            wx, wy, ww, wh = _window_rect(h)
-            ranked = []
-            for it in data.get("items") or []:
-                name = str(it.get("name") or "").strip().casefold()
-                x, y = it.get("center") or (None, None)
-                if want not in name or x is None or not (wx <= x < wx + ww and wy <= y < wy + wh):
-                    continue
-                rank = 0 if name == want else 1 if name.startswith(want) else 2
-                ranked.append((rank, y, x, it.get("name")))
-            if ranked:
-                top = min(r[0] for r in ranked)
-                best = sorted(r for r in ranked if r[0] == top)
-                break
-        if best or time.monotonic() >= deadline:
-            break
+        best, _ = _read_text(want, h)
+        if best:
+            return h, best
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"nada com o nome '{text}' na janela; para ícone sem nome use screenshot e click [x,y]")
         time.sleep(0.15)
-    if not best:
-        raise RuntimeError(f"nada com o nome '{text}' na janela; para ícone sem nome use screenshot e click [x,y]")
-    return h, best
+
+
+def _wait_gone(text, hwnd=None, title="", timeout_ms=8000):
+    """Espera o elemento sumir: duas leituras vazias seguidas, ou a janela fechar."""
+    want, h, deadline = _wanted(text, hwnd, title, timeout_ms)
+    misses = 0
+    while True:
+        if not u.IsWindow(h):
+            return
+        best, reliable = _read_text(want, h)
+        misses = misses + 1 if reliable and not best else 0
+        if misses >= 2:
+            return
+        if time.monotonic() >= deadline:
+            why = "continua na janela" if best else "não deu para ler a janela com segurança"
+            raise RuntimeError(f"'{text}': {why}")
+        time.sleep(0.15)
+
+
+def _wait_stable(timeout_ms=8000, hwnd=None, title="", monitor=None, settle_ms=450):
+    """Espera a janela (a em foco, se nenhuma for dada) parar de mudar."""
+    if hwnd or title:
+        hwnd = _find_window(hwnd, title)
+    elif monitor is None:
+        hwnd = u.GetForegroundWindow()
+    deadline = time.perf_counter() + max(100, min(60000, int(timeout_ms))) / 1000.0
+    settle = max(100, min(5000, int(settle_ms))) / 1000.0
+    ref = _frame_signature(hwnd=hwnd, monitor=monitor)
+    since = time.perf_counter()
+    while time.perf_counter() - since < settle:
+        if time.perf_counter() >= deadline:
+            raise RuntimeError("a tela não parou de mudar no prazo")
+        time.sleep(0.05)
+        cur = _frame_signature(hwnd=hwnd, monitor=monitor)
+        if sum(1 for a, b in zip(ref, cur) if abs(a - b) > 16) >= 12:
+            ref, since = cur, time.perf_counter()
+
+
+def _check_point(h, x, y, wait_ms=300):
+    """Recusa o clique se outra janela estiver por cima do ponto."""
+    owners = {u.GetAncestor(h, 2), u.GetAncestor(h, 3)}  # raiz e dona (menus e dropdowns)
+    deadline = time.monotonic() + wait_ms / 1000.0
+    while True:
+        hit = u.WindowFromPoint(w.POINT(int(x), int(y)))
+        if hit and (u.GetAncestor(hit, 2) in owners or u.GetAncestor(hit, 3) in owners):
+            return
+        if time.monotonic() >= deadline:
+            over = u.GetAncestor(hit, 2) if hit else None
+            name = (_window_title(over) or _window_class(over)) if over else "fora da tela"
+            raise RuntimeError(f"clique recusado em {int(x)},{int(y)}: o ponto está em '{name}', não na janela alvo")
+        time.sleep(0.03)
 
 
 def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="left", double=False):
@@ -1219,7 +1286,24 @@ def _click_text(text, hwnd=None, title="", nth=None, timeout_ms=3000, button="le
         raise RuntimeError(f"nth={index} fora do intervalo 1..{len(best)}")
     _, y, x, _ = best[index - 1]
     _focus_window(h)
+    _check_point(h, x, y)
     _mouse_click(x, y, button, double, False)
+
+
+def _coerce_steps(steps):
+    """Aceita a lista de passos também como texto JSON ou um passo solto."""
+    try:
+        if isinstance(steps, str):
+            steps = json.loads(steps)
+        if isinstance(steps, dict):
+            steps = [steps]
+        if isinstance(steps, list):
+            steps = [json.loads(s) if isinstance(s, str) else s for s in steps]
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"steps não é um JSON válido: {e}")
+    if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) for s in steps):
+        raise RuntimeError("steps precisa ser uma lista não vazia de passos (objetos)")
+    return steps
 
 
 def _run_step(s):
@@ -1229,8 +1313,15 @@ def _run_step(s):
                     double=s.get("double", False))
     elif "wait_text" in s:
         _find_text(s["wait_text"], hwnd=s.get("hwnd"), title=s.get("title", ""), timeout_ms=s.get("timeout_ms", 8000))
+    elif "wait_gone" in s:
+        _wait_gone(s["wait_gone"], hwnd=s.get("hwnd"), title=s.get("title", ""), timeout_ms=s.get("timeout_ms", 8000))
+    elif "wait_stable" in s:
+        _wait_stable(s["wait_stable"], hwnd=s.get("hwnd"), title=s.get("title", ""), monitor=s.get("monitor"),
+                     settle_ms=s.get("settle_ms", 450))
     elif "click" in s:
         x, y = s["click"]
+        if s.get("hwnd") or s.get("title"):
+            _check_point(_find_window(s.get("hwnd"), s.get("title", "")), x, y)
         _mouse_click(x, y, s.get("button", "left"), s.get("double", False), s.get("triple", False))
     elif "move" in s:
         _mouse_move(*s["move"])
@@ -1339,7 +1430,11 @@ STEP_DOC = (
     'Lista ordenada de passos. Exemplos: '
     '{"click_text":"nome do botao, aba, link ou icone","nth":N,"title":"janela","timeout_ms":3000} (preferir a coordenadas) | '
     '{"wait_text":"nome","title":"janela","timeout_ms":8000} (esperar aparecer antes do proximo passo) | '
-    '{"click":[x,y],"button":"left|right|middle","double":bool,"triple":bool} | '
+    '{"wait_gone":"nome","title":"janela","timeout_ms":8000} (esperar sumir) | '
+    '{"wait_stable":8000,"settle_ms":450,"title":"janela"} (esperar parar de mudar; padrao janela em foco; '
+    'prefira wait_text quando souber o que vai aparecer) | '
+    '{"click":[x,y],"button":"left|right|middle","double":bool,"triple":bool,"title":"janela"} '
+    '(com title ou hwnd, recusa se outra janela cobrir o ponto) | '
     '{"move":[x,y]} | {"drag":[x1,y1,x2,y2]} | {"scroll":N,"at":[x,y],"axis":"y|x"} | '
     '{"type":"texto","paste":bool} | {"key":"win+shift+s|ctrl+c|alt+tab|enter"} | '
     '{"focus":"titulo|exe" ou hwnd} | {"window":{"action":"minimize|maximize|restore|focus|close|move|topmost","title":"...","hwnd":N,"x":N,"y":N,"w":N,"h":N,"topmost":bool}} | '
@@ -1592,7 +1687,7 @@ def _dispatch(name, a):
             return [{"type": "text", "text": _ui_text(data)}]
         if name == "act":
             t0 = time.perf_counter()
-            steps = a["steps"]
+            steps = _coerce_steps(a.get("steps"))
             for i, s in enumerate(steps, 1):
                 try:
                     _run_step(s)
@@ -1660,9 +1755,7 @@ def _dispatch(name, a):
             if not key:
                 raise RuntimeError("informe o nome do comando")
             if act_name == "save":
-                steps = a.get("steps")
-                if not isinstance(steps, list) or not steps:
-                    raise RuntimeError("save precisa de steps (lista não vazia)")
+                steps = _coerce_steps(a.get("steps"))
                 data[key] = {"description": a.get("description", ""), "steps": steps}
                 _macros_save(data)
                 return [{"type": "text", "text": f"comando '{key}' salvo ({len(steps)} passos)"}]

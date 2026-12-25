@@ -26,7 +26,7 @@ description: >-
 1. **A tarefa inteira em uma chamada `act`:** cada ida e volta com o modelo é o que mais demora. Ex.: `focus` -> `click_text` -> `wait_text` -> `type` -> `key`, com `ui` no mesmo `act` para conferir; `shot: true` só quando texto não bastar.
 2. **Resolucao enxuta:** use `scale=0.5` (padrao). Suba para `0.8-1.0` apenas com `crop=[x0,y0,x1,y1]` para ler texto pequeno.
 3. **Cliques:** prefira `click_text` (pelo nome, sem ler a tela antes; `nth` desempata). Ícone sem nome: `screenshot` e `click [x,y]`.
-4. **Espera inteligente:** prefira `wait_text`, `wait_window` e `wait_change` a `wait` fixo.
+4. **Espera inteligente:** prefira `wait_text`, `wait_gone`, `wait_window` e `wait_stable` a `wait` fixo. Em `click [x,y]`, passe `title` para recusar o clique se outra janela estiver por cima.
 5. **Ferramentas principais:** `screenshot`, `windows`, `window_control`, `inspect_ui`, `act`, `open_target`, `clipboard`, `system_info`.
 6. **Testes por conta própria** que movem mouse ou teclado: avise o usuário e espere ele liberar.
 
