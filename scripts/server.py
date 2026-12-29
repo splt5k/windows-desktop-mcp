@@ -1260,6 +1260,14 @@ def _wait_stable(timeout_ms=8000, hwnd=None, title="", monitor=None, settle_ms=4
             ref, since = cur, time.perf_counter()
 
 
+def _settle(hwnd=None, monitor=None):
+    """Antes de capturar: espera curta até a tela assentar; no limite segue sem erro."""
+    try:
+        _wait_stable(2000, hwnd=hwnd, monitor=monitor, settle_ms=350)
+    except Exception:
+        pass  # tela animada ou janela fechada: captura mesmo assim
+
+
 def _check_point(h, x, y, wait_ms=300):
     """Recusa o clique se outra janela estiver por cima do ponto."""
     owners = {u.GetAncestor(h, 2), u.GetAncestor(h, 3)}  # raiz e dona (menus e dropdowns)
@@ -1439,7 +1447,8 @@ STEP_DOC = (
     '{"type":"texto","paste":bool} | {"key":"win+shift+s|ctrl+c|alt+tab|enter"} | '
     '{"focus":"titulo|exe" ou hwnd} | {"window":{"action":"minimize|maximize|restore|focus|close|move|topmost","title":"...","hwnd":N,"x":N,"y":N,"w":N,"h":N,"topmost":bool}} | '
     '{"open":"app|url|ms-settings:...|caminho"} | {"clipboard_set":"texto"} | '
-    '{"wait_window":"substr","timeout_ms":8000,"focus":true} | {"wait_change":5000} | {"wait":ms}.'
+    '{"wait_window":"substr","timeout_ms":8000,"focus":true} | {"wait_change":5000} | {"wait":ms}. '
+    'Nao termine com wait: antes de shot/ui o act ja espera a tela assentar (ate 2s). Para carregamento de pagina ou app use wait_text.'
 )
 
 TOOLS = [
@@ -1590,6 +1599,10 @@ TOOLS = [
     },
 ]
 
+# sem isto o cliente adia as ferramentas e gasta uma ida ao modelo só para carregá-las
+for _tool in TOOLS:
+    _tool["_meta"] = {"anthropic/alwaysLoad": True}
+
 
 # Memoria de comandos fica fora do repositorio (pode conter caminhos pessoais).
 MACROS_PATH = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "windows-desktop-mcp", "macros.json")
@@ -1693,6 +1706,8 @@ def _dispatch(name, a):
                     _run_step(s)
                 except Exception as e:
                     raise RuntimeError(f"passo {i} ({next(iter(s), '?')}): {e}")
+            if a.get("shot", False) or a.get("ui"):
+                _settle(a.get("hwnd"), a.get("monitor"))
             dt_ms = (time.perf_counter() - t0) * 1000.0
             summary = f"{len(steps)} passo(s) em {dt_ms:.0f}ms"
             if a.get("shot", False):
@@ -1706,7 +1721,6 @@ def _dispatch(name, a):
                 return [img, {"type": "text", "text": f"{summary} | {meta}"}]
             ui = a.get("ui")
             if ui:
-                time.sleep(0.2)  # a janela precisa atualizar antes da leitura
                 data = _inspect_ui(hwnd=a.get("hwnd"), flt=ui if isinstance(ui, str) else "", max_depth=20)
                 return [{"type": "text", "text": f"ok ({summary})\n{_ui_text(data)}"}]
             return [{"type": "text", "text": f"ok ({summary})"}]
